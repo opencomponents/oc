@@ -1,5 +1,12 @@
 ## Change Log
 
+## 0.50.68
+
+### Patch Changes
+
+- 6ef7e39: Add a `discovery.transformInfo` registry option. It receives a component's package.json and returns the object sent by the discovery API (`GET /:name/~info` as JSON and `GET /?meta=...`), so registries can remove fields like `author` or add their own. It does not apply to the HTML UI nor to the `component-published` event. Also stop serving the component's root `package.json` through the `~static` route.
+- 5a05248: Apply `discovery.transformInfo` to the JSON response of `GET /:name[/:version]/~preview`, which returned the raw package.json, and only serve it when `discovery.api` is enabled. The HTML preview no longer fails when a fallback registry's info has no `oc` field.
+
 ## 0.50.67
 
 ### Patch Changes
