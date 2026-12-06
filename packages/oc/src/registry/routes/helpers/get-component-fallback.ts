@@ -3,7 +3,21 @@ import { type Dispatcher, request } from 'undici';
 import type { Component, Config } from '../../../types';
 import type { OcRequest, OcResponse } from '../../domain/http-server/types';
 import * as urlBuilder from '../../domain/url-builder';
+import { validateComponentName } from '../../domain/validators';
 import type { GetComponentResult } from './get-component';
+
+function urlWithinRegistry(url: string, registryUrl: string): string | null {
+  try {
+    const target = new URL(url);
+    const registryDir = new URL('.', registryUrl);
+    return target.origin === registryDir.origin &&
+      target.pathname.startsWith(registryDir.pathname)
+      ? target.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 type ComponentCallback = (
   err: { registryError: any; fallbackError: any } | null,
@@ -25,13 +39,23 @@ function getComponentFallbackForViewType(
   registryError: string | null,
   callback: ComponentCallback
 ) {
-  const path = buildUrl(
-    {
-      name: req.params['componentName'],
-      version: req.params['componentVersion']
-    },
-    conf.fallbackRegistryUrl
-  );
+  const name = req.params['componentName'];
+  const path = validateComponentName(name)
+    ? urlWithinRegistry(
+        buildUrl(
+          { name, version: req.params['componentVersion'] },
+          conf.fallbackRegistryUrl
+        ),
+        conf.fallbackRegistryUrl
+      )
+    : null;
+
+  if (!path) {
+    return callback(
+      { registryError, fallbackError: 'Invalid component name or version' },
+      undefined as any
+    );
+  }
 
   return request(path, {
     method: 'GET',
@@ -60,17 +84,18 @@ function getComponentFallbackForViewType(
         );
       }
     })
-    .catch(async (response: Dispatcher.ResponseData) => {
-      if (response.statusCode === 304) {
+    .catch(async (response: Dispatcher.ResponseData | Error) => {
+      if ('statusCode' in response && response.statusCode === 304) {
         return res.status(304).send('');
       }
 
       return callback(
         {
           registryError: registryError,
-          fallbackError: await response.body
-            .text()
-            .catch(() => response.statusCode)
+          fallbackError:
+            'body' in response
+              ? await response.body.text().catch(() => response.statusCode)
+              : String(response)
         },
         undefined as any
       );
