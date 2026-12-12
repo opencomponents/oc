@@ -1,10 +1,13 @@
-import fs from 'node:fs';
+import type fs from 'node:fs';
 import path from 'node:path';
 import { DefaultAzureCredential, type TokenCredential } from '@azure/identity';
 import {
   type AnonymousCredential,
+  type BlobHTTPHeaders,
   BlobServiceClient,
-  type BlockBlobUploadOptions,
+  type BlobUploadCommonResponse,
+  type BlockBlobClient,
+  type BlockBlobParallelUploadOptions,
   type ContainerClient,
   StorageSharedKeyCredential
 } from '@azure/storage-blob';
@@ -29,6 +32,68 @@ async function streamToBuffer(readableStream: NodeJS.ReadableStream) {
     });
     readableStream.on('error', reject);
   });
+}
+
+const DEFAULT_MAX_CONCURRENT_UPLOADS = 64;
+
+const isPositiveInteger = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) > 0;
+
+type Schedule = <T>(
+  task: (abortSignal: AbortSignal) => Promise<T>
+) => Promise<T>;
+
+function createLimiter(limit: number) {
+  let active = 0;
+  const waiting: Array<() => void> = [];
+
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active >= limit) {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    } else {
+      active++;
+    }
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  };
+}
+
+async function withUploads<T>(
+  limit: number,
+  run: (schedule: Schedule) => Promise<T>
+): Promise<T> {
+  const controller = new AbortController();
+  const runLimited = createLimiter(limit);
+  const uploads: Promise<unknown>[] = [];
+  let failure: { error: unknown } | undefined;
+
+  const schedule: Schedule = (task) => {
+    const upload = runLimited(async () => {
+      controller.signal.throwIfAborted();
+      try {
+        return await task(controller.signal);
+      } catch (error) {
+        failure ??= { error };
+        controller.abort();
+        throw error;
+      }
+    });
+    uploads.push(upload);
+    return upload;
+  };
+
+  try {
+    return await run(schedule);
+  } catch (err) {
+    controller.abort();
+    await Promise.allSettled(uploads);
+    throw failure ? failure.error : err;
+  }
 }
 
 export interface AzureConfig extends StorageAdapterBaseConfig {
@@ -59,6 +124,14 @@ export interface AzureConfig extends StorageAdapterBaseConfig {
     | StorageSharedKeyCredential
     | AnonymousCredential
     | TokenCredential;
+
+  /**
+   * Maximum number of blob uploads that `putDir` runs at the same time. A
+   * public file needs two uploads (private and public container). Files are
+   * streamed from disk, so memory use grows with this value, not with the size
+   * of the component. Optional, defaults to 64.
+   */
+  maxConcurrentUploads?: number;
 }
 
 export default function azureAdapter(conf: AzureConfig): StorageAdapter {
@@ -66,12 +139,18 @@ export default function azureAdapter(conf: AzureConfig): StorageAdapter {
     if (
       !conf.publicContainerName ||
       !conf.privateContainerName ||
-      !conf.accountName
+      !conf.accountName ||
+      (conf.maxConcurrentUploads !== undefined &&
+        !isPositiveInteger(conf.maxConcurrentUploads))
     ) {
       return false;
     }
     return true;
   };
+
+  const maxConcurrentUploads = isPositiveInteger(conf.maxConcurrentUploads)
+    ? conf.maxConcurrentUploads
+    : DEFAULT_MAX_CONCURRENT_UPLOADS;
 
   const cache = new Map<string, string>();
 
@@ -174,6 +253,46 @@ export default function azureAdapter(conf: AzureConfig): StorageAdapter {
     return subDirectories;
   };
 
+  const uploadToContainers = async (
+    fileName: string,
+    isPrivate: boolean,
+    upload: (
+      client: BlockBlobClient,
+      options: BlockBlobParallelUploadOptions
+    ) => Promise<BlobUploadCommonResponse>,
+    schedule: Schedule
+  ) => {
+    const fileInfo = getFileInfo(fileName);
+    const blobHTTPHeaders: BlobHTTPHeaders = {
+      blobCacheControl: 'public, max-age=31556926'
+    };
+
+    if (fileInfo.mimeType) {
+      blobHTTPHeaders.blobContentType = fileInfo.mimeType;
+    }
+
+    if (fileInfo.gzip) {
+      blobHTTPHeaders.blobContentEncoding = 'gzip';
+    }
+
+    const { publicClient, privateClient } = getClient();
+    const containers = isPrivate
+      ? [privateClient]
+      : [privateClient, publicClient];
+    const results = await Promise.all(
+      containers.map((client) =>
+        schedule((abortSignal) =>
+          upload(client.getBlockBlobClient(fileName), {
+            blobHTTPHeaders,
+            abortSignal
+          })
+        )
+      )
+    );
+
+    return results[results.length - 1];
+  };
+
   const putDir = async (
     dirInput: string,
     dirOutput: string,
@@ -184,23 +303,32 @@ export default function azureAdapter(conf: AzureConfig): StorageAdapter {
       (file) => file !== packageJsonFile
     );
 
-    const filesResults = await Promise.all(
-      files.map((file: string) => {
-        const relativeFile = file.slice(dirInput.length);
-        const url = (dirOutput + relativeFile).replace(/\\/g, '/');
+    return withUploads(maxConcurrentUploads, async (schedule) => {
+      const put = (file: string, fileName: string) =>
+        uploadToContainers(
+          fileName,
+          isPrivateFile(file.slice(dirInput.length)),
+          (client, options) => client.uploadFile(file, options),
+          schedule
+        );
 
-        return putFile(file, url, isPrivateFile(relativeFile));
-      })
-    );
-    // Ensuring package.json is uploaded last so we can verify that a component
-    // was properly uploaded by checking if package.json exists
-    const packageJsonFileResult = await putFile(
-      packageJsonFile,
-      `${dirOutput}/package.json`.replace(/\\/g, '/'),
-      isPrivateFile(packageJsonFile.slice(dirInput.length))
-    );
+      const filesResults = await Promise.all(
+        files.map((file: string) =>
+          put(
+            file,
+            (dirOutput + file.slice(dirInput.length)).replace(/\\/g, '/')
+          )
+        )
+      );
+      // Ensuring package.json is uploaded last so we can verify that a component
+      // was properly uploaded by checking if package.json exists
+      const packageJsonFileResult = await put(
+        packageJsonFile,
+        `${dirOutput}/package.json`.replace(/\\/g, '/')
+      );
 
-    return [...filesResults, packageJsonFileResult];
+      return [...filesResults, packageJsonFileResult];
+    });
   };
 
   const putFileContent = async (
@@ -213,38 +341,25 @@ export default function azureAdapter(conf: AzureConfig): StorageAdapter {
         ? Buffer.from(fileContent)
         : await streamToBuffer(fileContent);
 
-    const uploadToAzureContainer = (client: ContainerClient) => {
-      const fileInfo = getFileInfo(fileName);
-      const blobHTTPHeaders: BlockBlobUploadOptions['blobHTTPHeaders'] = {
-        blobCacheControl: 'public, max-age=31556926'
-      };
-
-      if (fileInfo.mimeType) {
-        blobHTTPHeaders.blobContentType = fileInfo.mimeType;
-      }
-
-      if (fileInfo.gzip) {
-        blobHTTPHeaders.blobContentEncoding = 'gzip';
-      }
-      const blockBlobClient = client.getBlockBlobClient(fileName);
-
-      return blockBlobClient.uploadData(content, {
-        blobHTTPHeaders
-      });
-    };
-
-    const { publicClient, privateClient } = getClient();
-    let result = await uploadToAzureContainer(privateClient);
-    if (!isPrivate) {
-      result = await uploadToAzureContainer(publicClient);
-    }
-    return result;
+    return withUploads(1, (schedule) =>
+      uploadToContainers(
+        fileName,
+        isPrivate,
+        (client, options) => client.uploadData(content, options),
+        schedule
+      )
+    );
   };
 
-  const putFile = (filePath: string, fileName: string, isPrivate: boolean) => {
-    const stream = fs.createReadStream(filePath);
-    return putFileContent(stream, fileName, isPrivate);
-  };
+  const putFile = (filePath: string, fileName: string, isPrivate: boolean) =>
+    withUploads(1, (schedule) =>
+      uploadToContainers(
+        fileName,
+        isPrivate,
+        (client, options) => client.uploadFile(filePath, options),
+        schedule
+      )
+    );
 
   const removeDir = async (dir: string) => {
     const removeFromContainer = async (isPrivate: boolean) => {

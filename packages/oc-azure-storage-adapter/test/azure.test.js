@@ -270,15 +270,13 @@ test('test public putFileContent stream', async () => {
 test('put a js file ', async () => {
   const client = azure(validOptions);
 
-  assert.deepEqual(await client.putFile('../path', 'hello.js', false), {
-    container: 'pubcon',
-    fileName: 'hello.js',
-    lengthWritten: 16,
-    settings: {
-      blobHTTPHeaders: {
-        blobCacheControl: 'public, max-age=31556926',
-        blobContentType: 'application/javascript'
-      }
-    }
+  const result = await client.putFile('../path', 'hello.js', false);
+
+  assert.equal(result.container, 'pubcon');
+  assert.equal(result.fileName, 'hello.js');
+  assert.equal(result.filePath, '../path');
+  assert.deepEqual(result.settings.blobHTTPHeaders, {
+    blobCacheControl: 'public, max-age=31556926',
+    blobContentType: 'application/javascript'
   });
 });
