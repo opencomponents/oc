@@ -1,4 +1,3 @@
-const fs = require('node:fs');
 const stream = require('node:stream');
 const utils = require('oc-storage-adapters-utils');
 const requireWithMocks = require('../../../test-helpers/require-with-mocks');
@@ -54,6 +53,18 @@ const blobServiceClient = {
               container: containerName,
               settings
             };
+          },
+          async uploadFile(filePath, settings) {
+            if (fileName.indexOf('error') >= 0) {
+              throw { msg: 'sorry' };
+            }
+
+            return {
+              fileName,
+              filePath,
+              container: containerName,
+              settings
+            };
           }
         };
       },
@@ -104,7 +115,6 @@ class DefaultAzureCredential {
 const azure = requireWithMocks(require.resolve('../dist'), {
   '@azure/identity': { DefaultAzureCredential },
   '@azure/storage-blob': { BlobServiceClient, StorageSharedKeyCredential },
-  'node:fs': { ...fs, createReadStream: () => 'this is a stream' },
   'oc-storage-adapters-utils': {
     ...utils,
     listFiles: async (pathToDir) => [

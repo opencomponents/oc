@@ -22,6 +22,9 @@ storage: {
     accountKey: '<your_very_secret_azure_account_key>',
     path: '//<your_azure_account_name>.blob.core.windows.net/<publicContainerName>/',
     componentsDir: 'components',
+    // Optional. Maximum number of blob uploads run at the same time when a
+    // component is published. Files are streamed from disk. Defaults to 64.
+    maxConcurrentUploads: 64,
   }
 }
 ...
