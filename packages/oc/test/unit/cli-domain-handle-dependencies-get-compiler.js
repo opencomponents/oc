@@ -21,12 +21,17 @@ describe('cli : domain : handle-dependencies : get-compiler', () => {
       }
     };
 
+    const resolveCompilerStub = sinon
+      .stub()
+      .returns(opts.resolvedCompilerPath);
+
     const getCompiler = injectr(
       '../../dist/cli/domain/handle-dependencies/get-compiler.js',
       {
         'node:path': { join: (...args) => args.join('/') },
         '../../../utils/clean-require': cleanRequireStub,
-        './install-compiler': installCompilerStub
+        './install-compiler': installCompilerStub,
+        './resolve-compiler': resolveCompilerStub
       }
     ).default;
 
@@ -55,6 +60,25 @@ describe('cli : domain : handle-dependencies : get-compiler', () => {
     });
 
     it('should not try to install it', () => {
+      expect(installCompilerStub.called).to.be.false;
+    });
+  });
+
+  describe('when compiler is hoisted to an ancestor node_modules folder', () => {
+    const hoistedCompilerPath =
+      '/workspace/node_modules/oc-template-handlebars-compiler';
+
+    beforeEach((done) => {
+      installCompilerStub = sinon.stub().resolves({ ok: true });
+      cleanRequireStub = sinon.stub().returns({ thisIsACompiler: true });
+      execute({ resolvedCompilerPath: hoistedCompilerPath }, done);
+    });
+
+    it('should require the resolved compiler path', () => {
+      expect(cleanRequireStub.args[0][0]).to.equal(hoistedCompilerPath);
+    });
+
+    it('should not try to install it in the workspace component', () => {
       expect(installCompilerStub.called).to.be.false;
     });
   });
