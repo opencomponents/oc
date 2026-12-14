@@ -1,6 +1,6 @@
 {
 	"name": "oc-azure-storage-adapter",
-	"version": "1.3.5",
+	"version": "1.4.0",
 	"description": "Azure storage adapter for OC",
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
