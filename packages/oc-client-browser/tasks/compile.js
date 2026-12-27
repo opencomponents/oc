@@ -9,7 +9,7 @@ const baseTemplates = {
     externals: [
       {
         global: 'Handlebars',
-        url: 'https://cdnjs.cloudflare.com/ajax/libs/handlebars.js/4.7.7/handlebars.runtime.min.js'
+        url: 'https://cdnjs.cloudflare.com/ajax/libs/handlebars.js/4.7.10/handlebars.runtime.min.js'
       }
     ]
   },

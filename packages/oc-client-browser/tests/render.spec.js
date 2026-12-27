@@ -124,7 +124,7 @@ test.describe("oc-client : render", () => {
 
 		// Verify the results
 		expect(result.loadedUrls[0]).toBe(
-			"https://cdnjs.cloudflare.com/ajax/libs/handlebars.js/4.7.7/handlebars.runtime.min.js",
+			"https://cdnjs.cloudflare.com/ajax/libs/handlebars.js/4.7.10/handlebars.runtime.min.js",
 		);
 		expect(result.error).toBeNull();
 		expect(result.html).toBe("Hello world!");
