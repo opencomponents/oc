@@ -1,5 +1,11 @@
 ## Change Log
 
+## 0.50.70
+
+### Patch Changes
+
+- 923a9c8: `publishValidation` can now return a promise and receives `context.componentFolder`, the path of the extracted package, so registries can scan the files being published (for example for leaked secrets) before they reach storage.
+
 ## 0.50.69
 
 ### Patch Changes
