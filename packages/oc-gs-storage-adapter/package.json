@@ -36,7 +36,7 @@
 		"test-silent": "node --test --test-reporter=dot \"test/*.test.js\""
 	},
 	"dependencies": {
-		"@google-cloud/storage": "^7.21.0",
+		"@google-cloud/storage": "^9.0.0",
 		"oc-storage-adapters-utils": "^2.2.0"
 	},
 	"devDependencies": {
