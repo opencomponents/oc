@@ -262,6 +262,25 @@ export type PublishAuthConfig =
     }
   | ({ type: string | Authentication } & Record<string, any>);
 
+export interface PublishValidationContext {
+  user?: string;
+  /**
+   * Absolute path of the extracted package (the `_package` folder) that will
+   * be uploaded to storage: `package.json`, the compiled template, `server.js`
+   * and the static files. Set on publish (including dry runs), not on the
+   * `/validate` route, which only receives the `package.json`. The folder is
+   * deleted once the publish request ends.
+   */
+  componentFolder?: string;
+}
+
+export type PublishValidationResult =
+  | {
+      isValid: boolean;
+      error?: string;
+    }
+  | boolean;
+
 export interface Config<
   T = any,
   TServerAdapter extends HttpServerAdapterFactory = HttpServerAdapterFactory
@@ -495,16 +514,20 @@ export interface Config<
   publishAuth?: PublishAuthConfig;
   /**
    * Custom validation logic executed during component publishing.
+   * It may return a promise, so it can run asynchronous checks such as
+   * scanning the extracted package for secrets before it is stored.
+   *
+   * @example
+   * publishValidation: async (pkgJson, { componentFolder }) => {
+   *   if (!componentFolder) return true;
+   *   const leaks = await scanForSecrets(componentFolder);
+   *   return leaks.length ? { isValid: false, error: 'Secrets found' } : true;
+   * }
    */
   publishValidation: (
     pkgJson: unknown,
-    context: { user?: string }
-  ) =>
-    | {
-        isValid: boolean;
-        error?: string;
-      }
-    | boolean;
+    context: PublishValidationContext
+  ) => PublishValidationResult | Promise<PublishValidationResult>;
   /**
    * Hook executed for every component request once the requested version has
    * been resolved, before the component is rendered or its info returned.

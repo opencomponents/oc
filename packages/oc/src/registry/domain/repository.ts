@@ -558,9 +558,9 @@ export default function repository(conf: Config) {
         };
       }
 
-      const validationResult = validator.validatePackageJson(
+      const validationResult = await validator.validatePackageJson(
         Object.assign(pkgDetails, {
-          context: { user },
+          context: { user, componentFolder: pkgDetails.outputFolder },
           componentName,
           customValidator: conf.publishValidation
         })

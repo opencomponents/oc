@@ -101,7 +101,7 @@ export default function validate(): OcHandler {
         };
 
         const packageValidationResult =
-          validator.validatePackageJson(pkgDetails);
+          await validator.validatePackageJson(pkgDetails);
         if (!packageValidationResult.isValid) {
           res.status(409).json({
             code: 'package_not_valid',
