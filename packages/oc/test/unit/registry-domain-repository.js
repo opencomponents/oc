@@ -439,6 +439,48 @@ describe('registry : domain : repository', () => {
           });
         });
 
+        describe('when an asynchronous publish validation rejects the package', () => {
+          let publishValidation;
+          before((done) => {
+            publishValidation = sinon
+              .stub()
+              .resolves({ isValid: false, error: 'secret found in main.js' });
+            s3Mock.putDir = sinon.stub();
+            s3Mock.putDir.resolves('done');
+            savePromiseResult(
+              Repository({
+                ...cdnConfiguration,
+                publishValidation
+              }).publishComponent({
+                pkgDetails: {
+                  ...pkg,
+                  outputFolder: '/path/to/component'
+                },
+                componentName: 'hello-world',
+                componentVersion: '1.0.1',
+                user: 'someone'
+              }),
+              done
+            );
+          });
+
+          it('should pass the extracted package folder and user to the validator', () => {
+            expect(publishValidation.args[0][1]).to.eql({
+              user: 'someone',
+              componentFolder: '/path/to/component'
+            });
+          });
+
+          it('should respond with a not allowed error', () => {
+            expect(response.error.code).to.equal('not_allowed');
+            expect(response.error.msg).to.contain('secret found in main.js');
+          });
+
+          it('should not publish the component', () => {
+            expect(s3Mock.putDir.called).to.be.false;
+          });
+        });
+
         describe('when component with same name and version is not in library', () => {
           before((done) => {
             componentsCacheMock.get = sinon.stub();

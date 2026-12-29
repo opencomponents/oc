@@ -1,4 +1,5 @@
 import strings from '../../../resources';
+import type { Config, PublishValidationContext } from '../../../types';
 
 interface ValidationResult {
   isValid: boolean;
@@ -8,18 +9,13 @@ interface ValidationResult {
 interface PkgDetails {
   componentName: string;
   packageJson: { name?: string };
-  context: {
-    user?: string;
-  };
-  customValidator: (
-    pkgJson: unknown,
-    context: { user?: string }
-  ) => ValidationResult | boolean;
+  context: PublishValidationContext;
+  customValidator: Config['publishValidation'];
 }
 
-export default function packageJsonValidator(
+export default async function packageJsonValidator(
   pkgDetails: PkgDetails
-): ValidationResult {
+): Promise<ValidationResult> {
   if (pkgDetails.packageJson.name !== pkgDetails.componentName) {
     return {
       isValid: false,
@@ -27,7 +23,7 @@ export default function packageJsonValidator(
     };
   }
 
-  let result = pkgDetails.customValidator(
+  let result = await pkgDetails.customValidator(
     pkgDetails.packageJson,
     pkgDetails.context
   );

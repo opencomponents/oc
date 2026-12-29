@@ -1433,8 +1433,8 @@ describe('registry : domain : validator', () => {
 
       describe('when package.json does not contain mandatory fields', () => {
         let result;
-        beforeEach(() => {
-          result = validate({
+        beforeEach(async () => {
+          result = await validate({
             packageJson: { name: 'my-component' },
             componentName: 'my-component',
             customValidator: customValidator
@@ -1454,8 +1454,8 @@ describe('registry : domain : validator', () => {
 
       describe('when package.json contains mandatory fields', () => {
         let result;
-        beforeEach(() => {
-          result = validate({
+        beforeEach(async () => {
+          result = await validate({
             packageJson: {
               name: 'my-component',
               author: 'somebody',
@@ -1468,6 +1468,46 @@ describe('registry : domain : validator', () => {
 
         it('should be valid', () => {
           expect(result.isValid).to.be.true;
+        });
+      });
+
+      describe('when the custom validator is asynchronous', () => {
+        const context = { componentFolder: '/tmp/package/_package' };
+        let asyncValidator;
+        let result;
+        beforeEach(async () => {
+          asyncValidator = sinon
+            .stub()
+            .resolves({ isValid: false, error: 'secret found' });
+          result = await validate({
+            packageJson: { name: 'my-component' },
+            componentName: 'my-component',
+            context,
+            customValidator: asyncValidator
+          });
+        });
+
+        it('should pass the context to the validator', () => {
+          expect(asyncValidator.args[0][1]).to.equal(context);
+        });
+
+        it('should wait for the validator result', () => {
+          expect(result).to.eql({ isValid: false, error: 'secret found' });
+        });
+      });
+
+      describe('when the custom validator resolves to false', () => {
+        let result;
+        beforeEach(async () => {
+          result = await validate({
+            packageJson: { name: 'my-component' },
+            componentName: 'my-component',
+            customValidator: async () => false
+          });
+        });
+
+        it('should not be valid with an unknown error', () => {
+          expect(result).to.eql({ isValid: false, error: 'unknown' });
         });
       });
     });
